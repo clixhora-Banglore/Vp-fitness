@@ -14,46 +14,129 @@ interface ActiveDemoPreview {
   thumbnailUrl: string | null;
 }
 
-const DEFAULT_FALLBACK_THUMBNAIL = '/images/gallery-cardio.png';
+type ThumbnailState = 'loading' | 'ready' | 'fallback';
+
+const FALLBACK_IMAGE = '/images/gallery-cardio.png';
+const PREVIEW_CACHE_KEY = 'vp_active_demo_preview_v1';
+const CACHE_TTL_MS = 12 * 60 * 1000; // 12 min (safely below 15-min signed URL expiry)
+
+interface CachedPreview {
+  preview: ActiveDemoPreview;
+  expiresAt: number;
+}
+
+function readCachedPreview(): ActiveDemoPreview | null {
+  try {
+    const raw = sessionStorage.getItem(PREVIEW_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPreview;
+    if (!parsed?.preview || typeof parsed.expiresAt !== 'number') return null;
+    if (Date.now() >= parsed.expiresAt) {
+      sessionStorage.removeItem(PREVIEW_CACHE_KEY);
+      return null;
+    }
+    return parsed.preview;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPreview(preview: ActiveDemoPreview | null): void {
+  try {
+    if (!preview) {
+      sessionStorage.removeItem(PREVIEW_CACHE_KEY);
+      return;
+    }
+    const payload: CachedPreview = {
+      preview,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    };
+    sessionStorage.setItem(PREVIEW_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota / privacy mode failures
+  }
+}
+
+function preloadImage(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = url;
+  });
+}
 
 export function StudioPreviewSection() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [preview, setPreview] = useState<ActiveDemoPreview | null>(null);
-  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const [preview, setPreview] = useState<ActiveDemoPreview | null>(() => readCachedPreview());
+  const [thumbnailState, setThumbnailState] = useState<ThumbnailState>('loading');
 
-  const loadActivePreview = useCallback(async () => {
-    try {
-      const res = await fetch('/api/public-demo-preview', { cache: 'no-store' });
-      const contentType = res.headers.get('content-type') ?? '';
-      if (!res.ok || !contentType.includes('application/json')) return;
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        preview?: ActiveDemoPreview | null;
-        expiresInSeconds?: number;
-      };
-
-      if (data.ok) {
-        setPreview(data.preview ?? null);
-        setThumbnailFailed(false);
-      }
-    } catch {
-      // Keep fallback image gracefully if preview API is unreachable
+  const applyPreview = useCallback(async (nextPreview: ActiveDemoPreview | null) => {
+    if (!nextPreview?.thumbnailUrl) {
+      setPreview(nextPreview);
+      setThumbnailState('fallback');
+      return;
     }
+
+    // Preload the signed Supabase thumbnail BEFORE revealing it so there is zero image flash
+    const loaded = await preloadImage(nextPreview.thumbnailUrl);
+    setPreview(nextPreview);
+    setThumbnailState(loaded ? 'ready' : 'fallback');
   }, []);
 
+  const loadActivePreview = useCallback(
+    async (keepCurrentVisible = false) => {
+      if (!keepCurrentVisible && !readCachedPreview()?.thumbnailUrl) {
+        setThumbnailState('loading');
+      }
+
+      try {
+        const res = await fetch('/api/public-demo-preview', { cache: 'no-store' });
+        const contentType = res.headers.get('content-type') ?? '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          if (!keepCurrentVisible) setThumbnailState('fallback');
+          return;
+        }
+
+        const data = (await res.json()) as {
+          ok?: boolean;
+          preview?: ActiveDemoPreview | null;
+        };
+
+        if (!data.ok) {
+          if (!keepCurrentVisible) setThumbnailState('fallback');
+          return;
+        }
+
+        const nextPreview = data.preview ?? null;
+        writeCachedPreview(nextPreview);
+        await applyPreview(nextPreview);
+      } catch {
+        if (!keepCurrentVisible) setThumbnailState('fallback');
+      }
+    },
+    [applyPreview]
+  );
+
   useEffect(() => {
-    void loadActivePreview();
+    const cached = readCachedPreview();
+    if (cached?.thumbnailUrl) {
+      // Preload cached signed URL immediately and refresh silently in the background
+      void applyPreview(cached);
+      void loadActivePreview(true);
+    } else {
+      void loadActivePreview(false);
+    }
 
-    // Refresh signed thumbnail URL every 14 minutes (before 15-min expiry)
+    // Refresh signed thumbnail URL every 12 minutes (before 15-min expiry)
     const refreshInterval = window.setInterval(() => {
-      void loadActivePreview();
-    }, 14 * 60 * 1000);
+      void loadActivePreview(true);
+    }, CACHE_TTL_MS);
 
-    // Refresh when visitor returns to the tab so admin thumbnail updates show up cleanly
+    // Refresh silently when visitor returns to the tab
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void loadActivePreview();
+        void loadActivePreview(true);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -62,12 +145,7 @@ export function StudioPreviewSection() {
       window.clearInterval(refreshInterval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [loadActivePreview]);
-
-  const activeThumbnailSrc =
-    preview?.thumbnailUrl && !thumbnailFailed
-      ? preview.thumbnailUrl
-      : DEFAULT_FALLBACK_THUMBNAIL;
+  }, [applyPreview, loadActivePreview]);
 
   const thumbnailAlt = preview?.title
     ? `${preview.title} — VP Fitness Studio ₹29 Zumba demo preview`
@@ -97,20 +175,45 @@ export function StudioPreviewSection() {
             </p>
           </div>
 
-          {/* 16:9 Locked Preview Frame */}
-          <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-white border border-outline/15 shadow-sm group">
-            <img
-              src={activeThumbnailSrc}
-              alt={thumbnailAlt}
-              onError={() => {
-                if (activeThumbnailSrc !== DEFAULT_FALLBACK_THUMBNAIL) {
-                  setThumbnailFailed(true);
-                }
-              }}
-              className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.02]"
-              loading="lazy"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-glow-dark/55 via-glow-dark/15 to-transparent" />
+          {/* 16:9 Locked Preview Frame — Zero Flash, Zero Layout Shift */}
+          <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-gradient-to-br from-primary via-[#003D45] to-glow-dark border border-outline/15 shadow-sm group">
+            {/* State 1: Loading Skeleton */}
+            {thumbnailState === 'loading' && (
+              <div
+                aria-label="Loading demo preview thumbnail"
+                className="absolute inset-0 bg-gradient-to-br from-primary via-[#003D45] to-glow-dark animate-pulse flex items-center justify-center"
+              >
+                <div
+                  className="absolute -top-24 -left-24 w-72 h-72 rounded-full opacity-20 blur-3xl"
+                  style={{ background: 'radial-gradient(circle, #d6fb00 0%, transparent 70%)' }}
+                />
+                <div
+                  className="absolute -bottom-24 -right-24 w-80 h-80 rounded-full opacity-20 blur-3xl"
+                  style={{ background: 'radial-gradient(circle, #00e5ff 0%, transparent 70%)' }}
+                />
+              </div>
+            )}
+
+            {/* State 2: Preloaded Custom Supabase Thumbnail */}
+            {thumbnailState === 'ready' && preview?.thumbnailUrl && (
+              <img
+                src={preview.thumbnailUrl}
+                alt={thumbnailAlt}
+                onError={() => setThumbnailState('fallback')}
+                className="w-full h-full object-cover object-center transition-all duration-500 opacity-100 group-hover:scale-[1.02]"
+              />
+            )}
+
+            {/* State 3: Fallback (only if API genuinely failed or no custom thumbnail exists) */}
+            {thumbnailState === 'fallback' && (
+              <img
+                src={FALLBACK_IMAGE}
+                alt={thumbnailAlt}
+                className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.02]"
+              />
+            )}
+
+            <div className="absolute inset-0 bg-gradient-to-t from-glow-dark/55 via-glow-dark/15 to-transparent pointer-events-none" />
 
             <div className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/95 backdrop-blur-md border border-outline/15 px-3.5 py-1.5 shadow-sm">
               <Lock className="w-3.5 h-3.5 text-primary" />
@@ -119,14 +222,16 @@ export function StudioPreviewSection() {
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setCheckoutOpen(true)}
-              aria-label="Unlock full ₹29 Zumba demo video"
-              className="absolute inset-0 m-auto w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-primary text-on-primary shadow-lg flex items-center justify-center transition-transform duration-state-change hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
-            </button>
+            {thumbnailState !== 'loading' && (
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(true)}
+                aria-label="Unlock full ₹29 Zumba demo video"
+                className="absolute inset-0 m-auto w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-primary text-on-primary shadow-lg flex items-center justify-center transition-transform duration-state-change hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
+              </button>
+            )}
 
             <div className="hidden sm:flex absolute bottom-4 left-4 right-4 items-center justify-between gap-3">
               <span className="font-label text-label-sm text-white/95 drop-shadow">
