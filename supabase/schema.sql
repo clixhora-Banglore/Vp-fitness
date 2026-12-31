@@ -268,6 +268,16 @@ grant select, insert, update, delete on table public.demo_videos to authenticate
 grant select, insert, update, delete on table public.bookings to authenticated;
 grant select, insert, update, delete on table public.studio_settings to authenticated;
 grant select on table public.webhook_events to authenticated;
+-- Explicit backend service_role grants across all tables (never exposed to browser)
+grant all on table public.admin_profiles to service_role;
+grant all on table public.customers to service_role;
+grant all on table public.payments to service_role;
+grant all on table public.video_access to service_role;
+grant all on table public.demo_videos to service_role;
+grant all on table public.bookings to service_role;
+grant all on table public.studio_settings to service_role;
+grant all on table public.webhook_events to service_role;
+grant all on table public.access_otps to service_role;
 -- Note: access_otps has NO client grants (backend service_role only)
 
 -- ----------------------------------------------------------------------------

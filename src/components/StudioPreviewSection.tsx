@@ -1,12 +1,77 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Flame, Footprints, Lock, MessageSquare, Play } from 'lucide-react';
 import { navigateTo, ROUTES } from '../lib/router';
 import { DemoCheckoutModal } from './DemoCheckoutModal';
 import { GlowButton } from './GlowButton';
 
+interface ActiveDemoPreview {
+  id: string;
+  title: string;
+  description: string;
+  durationSeconds: number | null;
+  updatedAt: string;
+  thumbnailUrl: string | null;
+}
+
+const DEFAULT_FALLBACK_THUMBNAIL = '/images/gallery-cardio.png';
+
 export function StudioPreviewSection() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [preview, setPreview] = useState<ActiveDemoPreview | null>(null);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+
+  const loadActivePreview = useCallback(async () => {
+    try {
+      const res = await fetch('/api/public-demo-preview', { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!res.ok || !contentType.includes('application/json')) return;
+
+      const data = (await res.json()) as {
+        ok?: boolean;
+        preview?: ActiveDemoPreview | null;
+        expiresInSeconds?: number;
+      };
+
+      if (data.ok) {
+        setPreview(data.preview ?? null);
+        setThumbnailFailed(false);
+      }
+    } catch {
+      // Keep fallback image gracefully if preview API is unreachable
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadActivePreview();
+
+    // Refresh signed thumbnail URL every 14 minutes (before 15-min expiry)
+    const refreshInterval = window.setInterval(() => {
+      void loadActivePreview();
+    }, 14 * 60 * 1000);
+
+    // Refresh when visitor returns to the tab so admin thumbnail updates show up cleanly
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadActivePreview();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(refreshInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [loadActivePreview]);
+
+  const activeThumbnailSrc =
+    preview?.thumbnailUrl && !thumbnailFailed
+      ? preview.thumbnailUrl
+      : DEFAULT_FALLBACK_THUMBNAIL;
+
+  const thumbnailAlt = preview?.title
+    ? `${preview.title} — VP Fitness Studio ₹29 Zumba demo preview`
+    : 'Preview of the ₹29 Zumba demo session in VP Fitness Studio';
 
   return (
     <section id="vsl-demo" className="pt-0 pb-8 md:pb-12 px-5 sm:px-8">
@@ -26,15 +91,22 @@ export function StudioPreviewSection() {
               See What Comes in Your ₹29 Demo
             </h2>
             <p className="font-body text-body-md text-on-surface-variant max-w-2xl text-pretty">
-              Explore the music, beginner-friendly pacing, and uplifting studio energy—unlock the private full demo video instantly after verified ₹29 payment.
+              {preview?.description?.trim()
+                ? preview.description
+                : 'Explore the music, beginner-friendly pacing, and uplifting studio energy—unlock the private full demo video instantly after verified ₹29 payment.'}
             </p>
           </div>
 
           {/* 16:9 Locked Preview Frame */}
           <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-white border border-outline/15 shadow-sm group">
             <img
-              src="/images/gallery-cardio.png"
-              alt="Preview of the ₹29 Zumba demo session in VP Fitness Studio"
+              src={activeThumbnailSrc}
+              alt={thumbnailAlt}
+              onError={() => {
+                if (activeThumbnailSrc !== DEFAULT_FALLBACK_THUMBNAIL) {
+                  setThumbnailFailed(true);
+                }
+              }}
               className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.02]"
               loading="lazy"
             />
@@ -43,7 +115,7 @@ export function StudioPreviewSection() {
             <div className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/95 backdrop-blur-md border border-outline/15 px-3.5 py-1.5 shadow-sm">
               <Lock className="w-3.5 h-3.5 text-primary" />
               <span className="font-label text-label-sm text-on-surface tabular-nums">
-                Full Demo Video • ₹29
+                {preview?.title?.trim() ? `${preview.title} • ₹29` : 'Full Demo Video • ₹29'}
               </span>
             </div>
 

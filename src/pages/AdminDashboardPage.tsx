@@ -6,28 +6,35 @@ import {
   Clock,
   CreditCard,
   Download,
-  Eye,
   Film,
   IndianRupee,
   LayoutDashboard,
   Loader2,
   LogOut,
   Menu,
-  Pencil,
   RefreshCw,
   Search,
   Settings,
-  Trash2,
   Unlock,
-  Upload,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
 import { downloadCsv } from '../components/admin/CsvExport';
+import { VideoManagementPanel } from '../components/admin/VideoManagementPanel';
 import { STUDIO_INFO } from '../data/studioData';
 import { navigateTo, ROUTES } from '../lib/router';
 import { supabase } from '../lib/supabase';
+
+async function readJsonSafely<T>(res: Response): Promise<T | null> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return null;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
 
 type TabKey =
   | 'dashboard'
@@ -79,21 +86,6 @@ interface BookingRow {
   booking_status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   admin_notes: string;
   created_at: string;
-}
-
-interface DemoVideoRow {
-  id: string;
-  title: string;
-  description: string;
-  storage_path: string;
-  thumbnail_path: string | null;
-  duration_seconds: number | null;
-  file_size_bytes: number | null;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-  previewUrl: string | null;
-  thumbnailUrl: string | null;
 }
 
 interface OverviewResponse {
@@ -155,7 +147,6 @@ export function AdminDashboardPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-  const [videos, setVideos] = useState<DemoVideoRow[]>([]);
   const [businessEmail, setBusinessEmail] = useState('');
   const [demoPriceInr, setDemoPriceInr] = useState(29);
   const [loadingData, setLoadingData] = useState(false);
@@ -175,31 +166,17 @@ export function AdminDashboardPage() {
   const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
 
-  // Video upload / edit modals
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [uploadTitle, setUploadTitle] = useState('');
-  const [uploadDesc, setUploadDesc] = useState('');
-  const [uploadVideoFile, setUploadVideoFile] = useState<File | null>(null);
-  const [uploadThumbFile, setUploadThumbFile] = useState<File | null>(null);
-  const [uploadSetActive, setUploadSetActive] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [previewVideo, setPreviewVideo] = useState<DemoVideoRow | null>(null);
-  const [editingVideo, setEditingVideo] = useState<DemoVideoRow | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editDesc, setEditDesc] = useState('');
-
   const showToast = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
   };
 
   const fetchAll = useCallback(async (jwt: string) => {
     setLoadingData(true);
     try {
       const headers = { Authorization: `Bearer ${jwt}` };
-      const [ovRes, vidRes, setRes] = await Promise.all([
+      const [ovRes, setRes] = await Promise.all([
         fetch('/api/admin/overview', { headers }),
-        fetch('/api/admin/videos', { headers }),
         fetch('/api/admin/settings', { headers }),
       ]);
 
@@ -209,18 +186,17 @@ export function AdminDashboardPage() {
       }
 
       if (ovRes.ok) {
-        setOverview((await ovRes.json()) as OverviewResponse);
-      }
-      if (vidRes.ok) {
-        const vData = (await vidRes.json()) as { videos?: DemoVideoRow[] };
-        setVideos(vData.videos ?? []);
+        const ovData = await readJsonSafely<OverviewResponse>(ovRes);
+        if (ovData) setOverview(ovData);
       }
       if (setRes.ok) {
-        const sData = (await setRes.json()) as {
+        const sData = await readJsonSafely<{
           settings?: { business_email?: string; demo_price_inr?: number };
-        };
-        setBusinessEmail(sData.settings?.business_email ?? '');
-        setDemoPriceInr(sData.settings?.demo_price_inr ?? 29);
+        }>(setRes);
+        if (sData) {
+          setBusinessEmail(sData.settings?.business_email ?? '');
+          setDemoPriceInr(sData.settings?.demo_price_inr ?? 29);
+        }
       }
     } catch {
       showToast('err', 'Failed to refresh dashboard data.');
@@ -331,155 +307,6 @@ export function AdminDashboardPage() {
       );
     });
   }, [overview, bookingSearch, bookingStatusFilter, customerMap]);
-
-  // Video upload via signed upload URL directly to PRIVATE bucket
-  const handleUploadVideo = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!token || !supabase || !uploadVideoFile || !uploadTitle.trim()) return;
-
-    if (!uploadVideoFile.name.toLowerCase().endsWith('.mp4')) {
-      showToast('err', 'Please select an MP4 video file.');
-      return;
-    }
-
-    setUploading(true);
-    try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      };
-
-      // 1. Get signed upload URL for MP4
-      const vUrlRes = await fetch('/api/admin/videos', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          action: 'create-upload-url',
-          filename: uploadVideoFile.name,
-          folder: 'videos',
-        }),
-      });
-      const vUrlData = (await vUrlRes.json()) as {
-        ok?: boolean;
-        path?: string;
-        token?: string;
-        error?: string;
-      };
-      if (!vUrlRes.ok || !vUrlData.path || !vUrlData.token) {
-        throw new Error(vUrlData.error || 'Could not initialize video upload.');
-      }
-
-      const { error: vUpErr } = await supabase.storage
-        .from('zumba-demo-videos')
-        .uploadToSignedUrl(vUrlData.path, vUrlData.token, uploadVideoFile, {
-          contentType: 'video/mp4',
-        });
-      if (vUpErr) throw vUpErr;
-
-      // 2. Optional thumbnail upload
-      let thumbPath: string | null = null;
-      if (uploadThumbFile) {
-        const tUrlRes = await fetch('/api/admin/videos', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            action: 'create-upload-url',
-            filename: uploadThumbFile.name,
-            folder: 'thumbnails',
-          }),
-        });
-        const tUrlData = (await tUrlRes.json()) as {
-          ok?: boolean;
-          path?: string;
-          token?: string;
-        };
-        if (tUrlRes.ok && tUrlData.path && tUrlData.token) {
-          const { error: tErr } = await supabase.storage
-            .from('zumba-demo-videos')
-            .uploadToSignedUrl(tUrlData.path, tUrlData.token, uploadThumbFile, {
-              contentType: uploadThumbFile.type || 'image/jpeg',
-            });
-          if (!tErr) thumbPath = tUrlData.path;
-        }
-      }
-
-      // 3. Register metadata in demo_videos
-      const regRes = await fetch('/api/admin/videos', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          action: 'register',
-          title: uploadTitle.trim(),
-          description: uploadDesc.trim(),
-          storagePath: vUrlData.path,
-          thumbnailPath: thumbPath,
-          fileSizeBytes: uploadVideoFile.size,
-          setActive: uploadSetActive,
-        }),
-      });
-      if (!regRes.ok) throw new Error('Failed to save video metadata.');
-
-      showToast('ok', 'Video uploaded to private storage successfully!');
-      setUploadModalOpen(false);
-      setUploadTitle('');
-      setUploadDesc('');
-      setUploadVideoFile(null);
-      setUploadThumbFile(null);
-      await fetchAll(token);
-    } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Upload failed.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleSetActiveVideo = async (id: string) => {
-    if (!token) return;
-    const res = await fetch('/api/admin/videos', {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, setActive: true }),
-    });
-    if (res.ok) {
-      showToast('ok', 'Active ₹29 demo video updated!');
-      await fetchAll(token);
-    } else {
-      showToast('err', 'Could not activate video.');
-    }
-  };
-
-  const handleSaveVideoEdit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!token || !editingVideo) return;
-    const res = await fetch('/api/admin/videos', {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: editingVideo.id, title: editTitle, description: editDesc }),
-    });
-    if (res.ok) {
-      showToast('ok', 'Video details updated.');
-      setEditingVideo(null);
-      await fetchAll(token);
-    } else {
-      showToast('err', 'Could not update video.');
-    }
-  };
-
-  const handleDeleteVideo = async (id: string) => {
-    if (!token) return;
-    if (!window.confirm('Delete this video permanently from private storage?')) return;
-    const res = await fetch('/api/admin/videos', {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    if (res.ok) {
-      showToast('ok', 'Video deleted.');
-      await fetchAll(token);
-    } else {
-      showToast('err', 'Could not delete video.');
-    }
-  };
 
   const handleUpdateBooking = async (
     id: string,
@@ -1017,124 +844,7 @@ export function AdminDashboardPage() {
           )}
 
           {/* D. VIDEO MANAGEMENT */}
-          {activeTab === 'videos' && (
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-[14px] text-on-surface-variant">
-                  Videos are stored in the private Supabase bucket{' '}
-                  <code className="bg-white border border-outline/20 px-1.5 py-0.5 rounded text-[12px]">
-                    zumba-demo-videos
-                  </code>
-                  . Only one video can be active for ₹29 demo customers at a time.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setUploadModalOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-full bg-primary hover:bg-primary-hover text-white px-5 py-2.5 text-[13px] font-semibold shadow-sm"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Upload / Replace Video</span>
-                </button>
-              </div>
-
-              {videos.length === 0 ? (
-                <div className="rounded-2xl bg-white border border-outline/15 p-12 text-center flex flex-col items-center gap-3">
-                  <Film className="w-10 h-10 text-primary/60" />
-                  <h3 className="font-title text-title-lg">No demo videos uploaded yet</h3>
-                  <p className="text-[14px] text-on-surface-variant max-w-sm">
-                    Upload your first MP4 Zumba demo video to make it available to verified ₹29 customers.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {videos.map((v) => (
-                    <div
-                      key={v.id}
-                      className={`rounded-2xl bg-white border shadow-sm overflow-hidden flex flex-col ${
-                        v.is_active ? 'border-primary ring-2 ring-primary/20' : 'border-outline/15'
-                      }`}
-                    >
-                      <div className="aspect-video bg-glow-dark/90 relative overflow-hidden">
-                        {v.thumbnailUrl ? (
-                          <img
-                            src={v.thumbnailUrl}
-                            alt={v.title}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-white/50">
-                            <Film className="w-10 h-10" />
-                          </div>
-                        )}
-                        <span
-                          className={`absolute top-3 left-3 rounded-full px-3 py-1 text-[11px] font-bold uppercase ${
-                            v.is_active
-                              ? 'bg-accent text-on-accent'
-                              : 'bg-white/90 text-on-surface-variant'
-                          }`}
-                        >
-                          {v.is_active ? 'Active Demo Video' : 'Archived'}
-                        </span>
-                      </div>
-
-                      <div className="p-5 flex flex-col gap-3 flex-1">
-                        <div>
-                          <h3 className="font-title text-title-md text-on-surface">{v.title}</h3>
-                          <p className="text-[13px] text-on-surface-variant line-clamp-2 mt-1">
-                            {v.description || 'No description'}
-                          </p>
-                        </div>
-
-                        <div className="text-[11px] text-on-surface-variant tabular-nums">
-                          Uploaded: {v.created_at.slice(0, 10)}
-                        </div>
-
-                        <div className="mt-auto pt-3 border-t border-outline/10 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewVideo(v)}
-                            className="inline-flex items-center gap-1 rounded-full bg-surface-container px-3 py-1.5 text-[12px] font-semibold text-primary"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Preview</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingVideo(v);
-                              setEditTitle(v.title);
-                              setEditDesc(v.description);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border border-outline/20 px-3 py-1.5 text-[12px] font-semibold"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            <span>Edit</span>
-                          </button>
-                          {!v.is_active && (
-                            <button
-                              type="button"
-                              onClick={() => void handleSetActiveVideo(v.id)}
-                              className="inline-flex items-center gap-1 rounded-full bg-primary text-white px-3 py-1.5 text-[12px] font-semibold"
-                            >
-                              Set Active
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteVideo(v.id)}
-                            className="ml-auto inline-flex items-center gap-1 rounded-full text-red-600 hover:bg-red-50 px-2.5 py-1.5 text-[12px] font-semibold"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {activeTab === 'videos' && <VideoManagementPanel onToast={showToast} />}
 
           {/* E. BOOKINGS */}
           {activeTab === 'bookings' && (
@@ -1403,137 +1113,6 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Upload Video Modal */}
-      {uploadModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50">
-          <form
-            onSubmit={handleUploadVideo}
-            className="w-full max-w-md rounded-2xl bg-white p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-title-lg">Upload Demo Video (MP4)</h3>
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => setUploadModalOpen(false)}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <input
-              required
-              value={uploadTitle}
-              onChange={(e) => setUploadTitle(e.target.value)}
-              placeholder="Video title"
-              className="rounded-xl border border-outline/20 px-3.5 py-2.5 text-[14px]"
-            />
-            <textarea
-              rows={3}
-              value={uploadDesc}
-              onChange={(e) => setUploadDesc(e.target.value)}
-              placeholder="Video description"
-              className="rounded-xl border border-outline/20 px-3.5 py-2.5 text-[14px]"
-            />
-            <div className="flex flex-col gap-1 text-[12px]">
-              <label className="font-semibold">MP4 Video File *</label>
-              <input
-                type="file"
-                accept="video/mp4"
-                required
-                onChange={(e) => setUploadVideoFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-            <div className="flex flex-col gap-1 text-[12px]">
-              <label className="font-semibold">Custom Thumbnail (optional)</label>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => setUploadThumbFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-            <label className="flex items-center gap-2 text-[13px]">
-              <input
-                type="checkbox"
-                checked={uploadSetActive}
-                onChange={(e) => setUploadSetActive(e.target.checked)}
-              />
-              <span>Set as active ₹29 demo video immediately</span>
-            </label>
-
-            <button
-              type="submit"
-              disabled={uploading}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-primary text-white py-3 font-label text-label-sm disabled:opacity-60"
-            >
-              {uploading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{uploading ? 'Uploading to private storage…' : 'Upload Video'}</span>
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Edit Video Modal */}
-      {editingVideo && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50">
-          <form
-            onSubmit={handleSaveVideoEdit}
-            className="w-full max-w-md rounded-2xl bg-white p-6 flex flex-col gap-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-title-lg">Edit Video Details</h3>
-              <button type="button" onClick={() => setEditingVideo(null)}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <input
-              required
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              className="rounded-xl border border-outline/20 px-3.5 py-2.5 text-[14px]"
-            />
-            <textarea
-              rows={3}
-              value={editDesc}
-              onChange={(e) => setEditDesc(e.target.value)}
-              className="rounded-xl border border-outline/20 px-3.5 py-2.5 text-[14px]"
-            />
-            <button
-              type="submit"
-              className="rounded-full bg-primary text-white py-2.5 font-label text-label-sm"
-            >
-              Save Changes
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Video Preview Modal */}
-      {previewVideo && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md">{previewVideo.title}</h3>
-              <button type="button" onClick={() => setPreviewVideo(null)}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {previewVideo.previewUrl ? (
-              <video
-                controls
-                playsInline
-                src={previewVideo.previewUrl}
-                poster={previewVideo.thumbnailUrl ?? undefined}
-                className="w-full aspect-video rounded-xl bg-black"
-              />
-            ) : (
-              <p className="py-10 text-center text-[13px] text-on-surface-variant">
-                Preview URL unavailable.
-              </p>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
