@@ -11,8 +11,9 @@ export interface BookingPayload {
  * Returns empty string if not configured.
  */
 export function getStudioWhatsAppNumber(): string {
-  const raw = import.meta.env.VITE_STUDIO_WHATSAPP_NUMBER ?? '';
-  return String(raw).replace(/\D/g, '');
+  const raw = import.meta.env.VITE_STUDIO_WHATSAPP_NUMBER ?? '919291430354';
+  const digits = String(raw).replace(/\D/g, '');
+  return digits || '919291430354';
 }
 
 /**

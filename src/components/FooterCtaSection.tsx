@@ -1,7 +1,7 @@
-import { Calendar, Instagram, Mail, MapPin, MessageCircle } from 'lucide-react';
-import { STUDIO_INFO } from '../data/studioData';
+import { Calendar, MessageCircle } from 'lucide-react';
 import { buildWhatsAppInquiryUrl } from '../lib/whatsapp';
 import { GlowButton } from './GlowButton';
+import { SiteFooter } from './SiteFooter';
 
 export function FooterCtaSection() {
   const whatsappUrl = buildWhatsAppInquiryUrl();
@@ -35,58 +35,7 @@ export function FooterCtaSection() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="bg-white/65 backdrop-blur-md text-on-surface py-10 px-5 sm:px-8 border-t border-outline/15 mt-4">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-          <div className="flex flex-col gap-2.5">
-            <a href="#hero" className="inline-flex items-center w-fit">
-              <img
-                src="/images/logo.png"
-                alt={STUDIO_INFO.name}
-                className="h-11 w-auto object-contain mix-blend-multiply"
-              />
-            </a>
-            <span className="font-body text-label-sm text-on-surface-variant">
-              {STUDIO_INFO.tagline}
-            </span>
-            <div className="flex flex-wrap items-center gap-4 text-[12px] text-on-surface-variant">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-primary" />
-                <span>{STUDIO_INFO.city}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-primary" />
-                <span>{STUDIO_INFO.emailDisplay}</span>
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6">
-            <a
-              href={STUDIO_INFO.instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface-variant hover:text-primary transition-colors"
-            >
-              <Instagram className="w-4 h-4" />
-              <span>Instagram</span>
-            </a>
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface-variant hover:text-primary transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>WhatsApp</span>
-            </a>
-            <span className="font-body text-label-sm text-on-surface-variant">
-              © {new Date().getFullYear()} {STUDIO_INFO.name}. All rights reserved.
-            </span>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }
-

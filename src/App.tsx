@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutGallerySection } from './components/AboutGallerySection';
 import { Backdrop } from './components/Backdrop';
 import { BookingSection } from './components/BookingSection';
@@ -14,8 +14,25 @@ import { TestimonialsSection } from './components/TestimonialsSection';
 import { TrainerSection } from './components/TrainerSection';
 import { WhyZumbaSection } from './components/WhyZumbaSection';
 import { getBookingMonths, TIME_SLOTS } from './data/studioData';
+import { ROUTES, usePathname } from './lib/router';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { RefundPolicyPage } from './pages/RefundPolicyPage';
+import { TermsConditionsPage } from './pages/TermsConditionsPage';
+import { WatchDemoPage } from './pages/WatchDemoPage';
 
-export function App() {
+const ROUTE_TITLES: Record<string, string> = {
+  [ROUTES.home]: 'VP Fitness Studio — ₹29 Zumba Demo Class',
+  [ROUTES.watchDemo]: 'Watch Your ₹29 Zumba Demo | VP Fitness Studio',
+  [ROUTES.privacyPolicy]: 'Privacy Policy | VP Fitness Studio',
+  [ROUTES.termsAndConditions]: 'Terms & Conditions | VP Fitness Studio',
+  [ROUTES.refundPolicy]: 'Refund & Cancellation Policy | VP Fitness Studio',
+  [ROUTES.adminLogin]: 'Admin Login | VP Fitness Studio',
+  [ROUTES.adminDashboard]: 'Admin Dashboard | VP Fitness Studio',
+};
+
+function LandingPage() {
   const months = useMemo(() => getBookingMonths(), []);
   const [selectedMonthIdx, setSelectedMonthIdx] = useState(0);
   const [selectedDay, setSelectedDay] = useState<number>(
@@ -84,5 +101,38 @@ export function App() {
   );
 }
 
-export default App;
+export function App() {
+  const pathname = usePathname();
 
+  useEffect(() => {
+    document.title = ROUTE_TITLES[pathname] ?? ROUTE_TITLES[ROUTES.home];
+  }, [pathname]);
+
+  if (pathname === ROUTES.watchDemo) {
+    return <WatchDemoPage />;
+  }
+
+  if (pathname === ROUTES.adminLogin) {
+    return <AdminLoginPage />;
+  }
+
+  if (pathname === ROUTES.adminDashboard) {
+    return <AdminDashboardPage />;
+  }
+
+  if (pathname === ROUTES.privacyPolicy) {
+    return <PrivacyPolicyPage />;
+  }
+
+  if (pathname === ROUTES.termsAndConditions) {
+    return <TermsConditionsPage />;
+  }
+
+  if (pathname === ROUTES.refundPolicy) {
+    return <RefundPolicyPage />;
+  }
+
+  return <LandingPage />;
+}
+
+export default App;

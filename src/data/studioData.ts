@@ -48,13 +48,17 @@ export interface TrainerProfile {
 
 export const STUDIO_INFO = {
   name: 'VP Fitness Studio',
+  contactPerson: 'Vaishnavi Pradeep',
   tagline: 'Dance Fitness & Strength Training • ₹29 Demo Sessions',
-  city: 'Bangalore',
+  city: 'Bengaluru, Karnataka',
+  address:
+    'Vara Vasundhara Apartment, Banashankari Stage 6, Bengaluru, Karnataka – 560061, India',
+  phoneDisplay: '9291430354',
+  whatsappDigits: '919291430354',
   sessionDuration: '45 mins',
   price: '₹29',
   instagramHandle: '@fitnesscoach_vaishnavipradeep',
   instagramUrl: 'https://www.instagram.com/fitnesscoach_vaishnavipradeep/',
-  emailDisplay: 'hello@vpfitnessstudio.in',
   timingsDisplay: 'Mon–Sat • 7:00 AM, 8:30 AM, 6:00 PM & 7:30 PM',
 };
 

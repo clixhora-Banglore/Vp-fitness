@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Flame, Footprints, MessageSquare, Play, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ArrowRight, Flame, Footprints, Lock, MessageSquare, Play } from 'lucide-react';
+import { navigateTo, ROUTES } from '../lib/router';
+import { DemoCheckoutModal } from './DemoCheckoutModal';
 import { GlowButton } from './GlowButton';
 
 export function StudioPreviewSection() {
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   return (
     <section id="vsl-demo" className="pt-0 pb-8 md:pb-12 px-5 sm:px-8">
@@ -24,11 +26,11 @@ export function StudioPreviewSection() {
               See What Comes in Your ₹29 Demo
             </h2>
             <p className="font-body text-body-md text-on-surface-variant max-w-2xl text-pretty">
-              Explore the music, beginner-friendly pacing, and uplifting studio energy before you step onto the floor.
+              Explore the music, beginner-friendly pacing, and uplifting studio energy—unlock the private full demo video instantly after verified ₹29 payment.
             </p>
           </div>
 
-          {/* 16:9 Preview Frame */}
+          {/* 16:9 Locked Preview Frame */}
           <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-white border border-outline/15 shadow-sm group">
             <img
               src="/images/gallery-cardio.png"
@@ -36,60 +38,36 @@ export function StudioPreviewSection() {
               className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.02]"
               loading="lazy"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-on-surface/25 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-glow-dark/55 via-glow-dark/15 to-transparent" />
 
-            <div className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/90 backdrop-blur-md border border-outline/15 px-3.5 py-1.5 shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-primary inline-block" aria-hidden="true" />
+            <div className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/95 backdrop-blur-md border border-outline/15 px-3.5 py-1.5 shadow-sm">
+              <Lock className="w-3.5 h-3.5 text-primary" />
               <span className="font-label text-label-sm text-on-surface tabular-nums">
-                01:45 • Inside the ₹29 Session
+                Full Demo Video • ₹29
               </span>
             </div>
 
             <button
               type="button"
-              onClick={() => setPreviewOpen(true)}
-              aria-label="Open ₹29 demo session walkthrough"
+              onClick={() => setCheckoutOpen(true)}
+              aria-label="Unlock full ₹29 Zumba demo video"
               className="absolute inset-0 m-auto w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-primary text-on-primary shadow-lg flex items-center justify-center transition-transform duration-state-change hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             >
               <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
             </button>
 
-            <AnimatePresence>
-              {previewOpen && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="absolute inset-0 bg-white/95 backdrop-blur-md flex flex-col items-center justify-center gap-4 p-6 text-center"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPreviewOpen(false)}
-                    aria-label="Close walkthrough preview"
-                    className="absolute top-4 right-4 w-9 h-9 rounded-full bg-surface-container text-on-surface flex items-center justify-center hover:bg-primary hover:text-on-primary transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                  <span className="inline-flex items-center gap-2 rounded-full bg-surface-container text-primary px-4 py-1.5 font-label text-label-sm uppercase tracking-wider">
-                    45-Min Session Breakdown
-                  </span>
-                  <h3 className="font-headline text-title-lg sm:text-headline-md text-on-surface">
-                    Warmup → Latin & Bollywood Cardio → Cool-Down
-                  </h3>
-                  <p className="font-body text-body-md text-on-surface-variant max-w-md">
-                    Every ₹29 demo starts slow so total beginners catch the groove fast, builds into an upbeat cardio party, and ends with relaxing stretches and Q&A.
-                  </p>
-                  <a
-                    href="#book-slot"
-                    onClick={() => setPreviewOpen(false)}
-                    className="inline-flex items-center gap-2 rounded-full bg-primary text-on-primary px-6 py-3 font-label text-label-lg hover:bg-primary-hover transition-colors"
-                  >
-                    <span>Book Your ₹29 Demo</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </a>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <div className="hidden sm:flex absolute bottom-4 left-4 right-4 items-center justify-between gap-3">
+              <span className="font-label text-label-sm text-white/95 drop-shadow">
+                Unlock the Full Zumba Demo for Just ₹29
+              </span>
+              <button
+                type="button"
+                onClick={() => navigateTo(ROUTES.watchDemo)}
+                className="rounded-full bg-white/90 hover:bg-white text-on-surface px-3.5 py-1.5 font-label text-[12px] font-semibold transition-colors"
+              >
+                Already unlocked? Watch →
+              </button>
+            </div>
           </div>
 
           {/* 3 Preview Highlights */}
@@ -133,17 +111,22 @@ export function StudioPreviewSection() {
 
           <div className="pt-4 border-t border-outline/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="font-body text-body-md text-on-surface-variant">
-              Like the vibe? Grab your{' '}
-              <span className="font-semibold text-on-surface tabular-nums">₹29</span> demo pass in 10 seconds.
+              Secure checkout via Razorpay • Private video unlocks right after verification.
             </p>
-            <GlowButton href="#book-slot" className="px-6 py-3 text-label-lg self-start sm:self-auto">
-              <span>Book Your ₹29 Demo</span>
+            <GlowButton
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="px-6 py-3.5 text-label-lg self-start sm:self-auto"
+            >
+              <Lock className="w-4 h-4" />
+              <span>Unlock Full Demo – ₹29</span>
               <ArrowRight className="w-4 h-4" />
             </GlowButton>
           </div>
         </motion.div>
       </div>
+
+      <DemoCheckoutModal open={checkoutOpen} onClose={() => setCheckoutOpen(false)} />
     </section>
   );
 }
-
